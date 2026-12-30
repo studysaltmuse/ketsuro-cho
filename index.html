@@ -76,6 +76,15 @@ ul.records li{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;backgr
 .chip.danger{color:var(--coral);border-color:var(--coral)}
 .empty{color:var(--muted);border:1px dashed var(--line);border-radius:12px;padding:18px;margin-top:14px}
 .toast{min-height:28px;color:var(--amber);font-weight:700;margin-top:10px}
+h3{font-family:"Hiragino Mincho ProN","Noto Serif JP",serif;font-size:18px;margin:22px 0 4px;letter-spacing:.04em}
+.habits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px;margin-top:10px}
+button.habit{text-align:left;display:grid;gap:6px;padding:14px 16px;border-radius:14px;background:var(--bg);font-variant-numeric:tabular-nums}
+button.habit .name{font-size:17px;font-weight:800;display:flex;justify-content:space-between;gap:10px;align-items:center}
+button.habit .nums-line{color:var(--muted);font-size:14px}
+button.habit .advice-line{font-size:14px}
+.riskbar{height:10px;border-radius:5px;background:var(--surface);border:1px solid var(--line);overflow:hidden}
+.riskbar i{display:block;height:100%;background:var(--coral)}
+.filter-note{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px;color:var(--muted);font-size:14px}
 footer{padding-bottom:90px;color:var(--muted);font-size:14px}
 footer a{color:var(--aqua);display:inline-flex;align-items:center;min-height:48px;padding:0 6px}
 </style>
@@ -133,6 +142,10 @@ footer a{color:var(--aqua);display:inline-flex;align-items:center;min-height:48p
     <div class="stats" id="stats"></div>
     <div class="bar" aria-hidden="true"><i id="rankBar" style="width:0%"></i></div>
     <p class="sub" id="rankText" style="margin-top:8px"></p>
+    <h3>部屋の癖</h3>
+    <p class="sub">記録を部屋ごとに集計し、結露しやすい順に並べます。部屋を押すと下の記録がその部屋だけになります（もう一度押すと解除）。</p>
+    <div class="habits" id="habits"></div>
+    <div class="empty" id="emptyHabit">部屋の癖は、記録がたまるとここに出ます。同じ部屋を3回測ると読みやすくなります。</div>
     <div class="row">
       <div class="grow">
         <label for="roomName" class="sub" style="display:block;margin:0 0 4px">部屋の名前</label>
@@ -142,6 +155,7 @@ footer a{color:var(--aqua);display:inline-flex;align-items:center;min-height:48p
       <button type="button" class="primary" id="saveRec">いまの値を記録する</button>
     </div>
     <div class="toast" id="toast" role="status"></div>
+    <div class="filter-note" id="filterNote" hidden><span id="filterText"></span><button type="button" id="clearFilter">絞り込みを解除</button></div>
     <ul class="records" id="records"></ul>
     <div class="empty" id="emptyRec">まだ記録がありません。朝、窓を見たついでに1件残してみてください。</div>
     <div class="row" style="margin-top:16px">
@@ -197,11 +211,38 @@ function sanitizeRecords(raw){
   }
   return out;
 }
+function roomHabits(recs){
+  const byRoom=new Map();
+  for(const r of recs){
+    if(!byRoom.has(r.room))byRoom.set(r.room,[]);
+    byRoom.get(r.room).push(r);
+  }
+  const out=[];
+  for(const [room,list] of byRoom){
+    const danger=list.filter(r=>r.status==="danger").length;
+    const caution=list.filter(r=>r.status==="caution").length;
+    const margins=list.map(r=>r.surfT-r.dew);
+    const avgMargin=margins.reduce((a,b)=>a+b,0)/list.length;
+    const last=list.map(r=>r.at).sort().pop();
+    /* 件数が少ない部屋が1件で最上位に張り付かないよう、順位付けだけ平滑化する */
+    const risk=(danger+0.5*caution)/(list.length+3);
+    out.push({room,count:list.length,danger,caution,
+      dangerRate:danger/list.length,avgMargin,minMargin:Math.min(...margins),last,risk});
+  }
+  out.sort((a,b)=>b.risk-a.risk||a.avgMargin-b.avgMargin||b.count-a.count||a.room.localeCompare(b.room,"ja"));
+  return out;
+}
+function habitAdvice(h){
+  if(h.count<3)return "記録が"+h.count+"件のため参考程度です。あと"+(3-h.count)+"件測ると癖が読めます。";
+  if(h.dangerRate>=0.5)return "結露が半数以上です。まず湿度を下げ、家具を外壁から少し離して空気を通してください。";
+  if((h.danger+h.caution)/h.count>=0.5)return "「あと少し」が多い部屋です。寒い朝だけ除湿と換気を強めると止めやすくなります。";
+  return "いまのところ安定しています。寒波の朝に測り直すと限界が見えます。";
+}
 /*PURE-END*/
 
 const KEY="ketsuro-cho-v1";
 const $=id=>document.getElementById(id);
-let winId="double",mode="est",records=[];
+let winId="double",mode="est",records=[],roomFilter=null;
 try{const s=JSON.parse(localStorage.getItem(KEY)||"null");if(s)records=sanitizeRecords(s.records);}catch(e){records=[];}
 
 function persist(next){
@@ -301,10 +342,34 @@ function renderRecords(){
     $("rankBar").style.width=Math.round((records.length-prev)/(next[0]-prev)*100)+"%";
     $("rankText").textContent="次の位「"+next[1]+"」まであと "+(next[0]-records.length)+" 件。朝の窓チェックを続けるほど、部屋の癖が見えてきます。";
   }else{$("rankBar").style.width="100%";$("rankText").textContent="最高位に到達しています。";}
+  if(roomFilter&&!records.some(r=>r.room===roomFilter))roomFilter=null;
+  const habits=roomHabits(records);
+  $("emptyHabit").hidden=habits.length>0;
+  $("habits").innerHTML="";
+  for(const h of habits){
+    const b=document.createElement("button");b.type="button";b.className="habit";
+    b.setAttribute("aria-pressed",String(roomFilter===h.room));
+    b.setAttribute("aria-label",h.room+"の記録だけを表示");
+    const pct=Math.round(h.dangerRate*100);
+    b.innerHTML="<span class='name'><span class='room-name'></span><span class='chip "+(h.danger?"danger":(h.caution?"caution":"safe"))+"'>結露 "+pct+"%</span></span>"
+      +"<span class='riskbar' aria-hidden='true'><i style='width:"+pct+"%'></i></span>"
+      +"<span class='nums-line'>記録 "+h.count+"件（結露 "+h.danger+"・あと少し "+h.caution+"）／平均の余裕 "+f1(h.avgMargin)+"℃／最小 "+f1(h.minMargin)+"℃／最後 "+h.last.slice(0,10)+"</span>"
+      +"<span class='advice-line'></span>";
+    b.querySelector(".room-name").textContent=h.room;
+    b.querySelector(".advice-line").textContent=habitAdvice(h);
+    b.addEventListener("click",()=>{
+      roomFilter=roomFilter===h.room?null:h.room;
+      if(roomFilter)$("roomName").value=h.room;
+      renderRecords();
+    });
+    $("habits").appendChild(b);
+  }
+  $("filterNote").hidden=!roomFilter;
+  if(roomFilter)$("filterText").textContent="「"+roomFilter+"」の記録だけを表示しています。";
   $("emptyRec").hidden=records.length>0;
   const label={safe:"結露なし",caution:"あと少し",danger:"結露"};
   $("records").innerHTML="";
-  for(const r of records.slice(0,30)){
+  for(const r of records.filter(r=>!roomFilter||r.room===roomFilter).slice(0,30)){
     const li=document.createElement("li");
     const when=r.at.replace("T"," ");
     li.innerHTML="<strong></strong><span>"+when+"</span><span>"+f1(r.roomT)+"℃・"+r.roomRH+"%</span><span>露点 "+f1(r.dew)+"℃ / 表面 "+f1(r.surfT)+"℃</span><span class='chip "+r.status+"'>"+label[r.status]+"</span>";
@@ -321,6 +386,7 @@ function renderRecords(){
     $("records").appendChild(li);
   }
 }
+$("clearFilter").addEventListener("click",()=>{roomFilter=null;renderRecords();});
 $("saveRec").addEventListener("click",()=>{
   const room=$("roomName").value.trim();
   if(!room){toast("部屋の名前を入れてください。");$("roomName").focus();return;}
