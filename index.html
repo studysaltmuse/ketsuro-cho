@@ -85,6 +85,7 @@ button.habit .advice-line{font-size:14px}
 .riskbar{height:10px;border-radius:5px;background:var(--surface);border:1px solid var(--line);overflow:hidden}
 .riskbar i{display:block;height:100%;background:var(--coral)}
 .filter-note{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px;color:var(--muted);font-size:14px}
+.forecast-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px}
 footer{padding-bottom:90px;color:var(--muted);font-size:14px}
 footer a{color:var(--aqua);display:inline-flex;align-items:center;min-height:48px;padding:0 6px}
 </style>
@@ -128,6 +129,30 @@ footer a{color:var(--aqua);display:inline-flex;align-items:center;min-height:48p
       <ul class="advice" id="advice"></ul>
     </section>
   </div>
+
+  <section class="panel" aria-labelledby="forecastTitle">
+    <h2 id="forecastTitle">明朝の予報</h2>
+    <p class="sub">就寝前に、明朝の外気温予報と、朝の室温・湿度の見込みを入れると、朝の窓が結露に転ぶかを先回りで判定します。表面温度は上で選んだ「冷える場所の種類」で推定します。設定はこの端末に保存されます。</p>
+    <div class="forecast-grid">
+      <div class="ctl"><label for="fcOutT">明朝の外気温予報 <output id="fcOutTOut"></output></label>
+        <input type="range" id="fcOutT" min="-15" max="25" step="0.5" value="0"></div>
+      <div class="ctl"><label for="fcRoomT">明朝の室温の見込み <output id="fcRoomTOut"></output></label>
+        <input type="range" id="fcRoomT" min="0" max="30" step="0.5" value="18"></div>
+      <div class="ctl"><label for="fcRH">明朝の湿度の見込み <output id="fcRHOut"></output></label>
+        <input type="range" id="fcRH" min="20" max="95" step="1" value="60"></div>
+    </div>
+    <div class="row" role="group" aria-label="湿度の見込みの目安">
+      <button type="button" data-fcrh="50">換気して寝る（50%）</button>
+      <button type="button" data-fcrh="60">ふつうの夜（60%）</button>
+      <button type="button" data-fcrh="72">室内干し・加湿（72%）</button>
+    </div>
+    <div class="verdict" id="fcVerdict" role="status" style="margin-top:14px">
+      <div class="big" id="fcBig"></div>
+      <div id="fcText"></div>
+    </div>
+    <div class="nums" id="fcNums"></div>
+    <ul class="advice" id="fcAdvice"></ul>
+  </section>
 
   <section class="panel" aria-labelledby="chartTitle">
     <h2 id="chartTitle">露点の地図</h2>
@@ -238,15 +263,28 @@ function habitAdvice(h){
   if((h.danger+h.caution)/h.count>=0.5)return "「あと少し」が多い部屋です。寒い朝だけ除湿と換気を強めると止めやすくなります。";
   return "いまのところ安定しています。寒波の朝に測り直すと限界が見えます。";
 }
+function morningForecast(f){
+  const roomT=clampNum(f&&f.roomT,0,30,18),outT=clampNum(f&&f.outT,-15,25,0);
+  const rh=clampNum(f&&f.rh,20,95,60),k=clampNum(f&&f.k,0,1,0.25);
+  const surfT=surfaceTemp(roomT,outT,k),dew=dewPoint(roomT,rh),margin=surfT-dew;
+  const maxRH=Math.min(100,rhForDew(roomT,surfT));
+  /* 余裕2℃を残すための上限湿度（露点が表面温度-2℃以下） */
+  const safeRH=Math.min(100,rhForDew(roomT,surfT-2));
+  return{roomT,outT,rh,k,surfT,dew,margin,maxRH,safeRH,status:statusFor(margin)};
+}
+function sanitizeForecast(raw){
+  if(!raw||typeof raw!=="object")return{outT:0,roomT:18,rh:60};
+  return{outT:clampNum(raw.outT,-15,25,0),roomT:clampNum(raw.roomT,0,30,18),rh:clampNum(raw.rh,20,95,60)};
+}
 /*PURE-END*/
 
 const KEY="ketsuro-cho-v1";
 const $=id=>document.getElementById(id);
-let winId="double",mode="est",records=[],roomFilter=null;
-try{const s=JSON.parse(localStorage.getItem(KEY)||"null");if(s)records=sanitizeRecords(s.records);}catch(e){records=[];}
+let winId="double",mode="est",records=[],roomFilter=null,forecast=sanitizeForecast(null);
+try{const s=JSON.parse(localStorage.getItem(KEY)||"null");if(s){records=sanitizeRecords(s.records);forecast=sanitizeForecast(s.forecast);}}catch(e){records=[];}
 
 function persist(next){
-  try{localStorage.setItem(KEY,JSON.stringify({records:next}));records=next;return true;}
+  try{localStorage.setItem(KEY,JSON.stringify({records:next,forecast}));records=next;return true;}
   catch(e){return false;}
 }
 function toast(msg){$("toast").textContent=msg;}
@@ -307,8 +345,41 @@ function render(){
   if(c.roomRH<35)adv.push("湿度 "+c.roomRH+"% は乾きすぎの範囲です。喉や肌、木製家具のために40%以上あると安心です。");
   if(mode==="est")adv.push("表面温度は「"+c.win.label+"」の目安で推定しています。カーテンの陰や家具の裏は、もっと冷えることがあります。");
   $("advice").innerHTML=adv.map(a=>"<li>"+a+"</li>").join("");
+  renderForecast(c);
   drawChart(c);
 }
+function renderForecast(c){
+  const f=morningForecast({roomT:+$("fcRoomT").value,outT:+$("fcOutT").value,rh:+$("fcRH").value,k:c.win.k});
+  $("fcOutTOut").textContent=f1(f.outT)+"℃";
+  $("fcRoomTOut").textContent=f1(f.roomT)+"℃";
+  $("fcRHOut").textContent=f.rh+"%";
+  for(const b of document.querySelectorAll("[data-fcrh]"))
+    b.setAttribute("aria-pressed",String(+b.dataset.fcrh===f.rh));
+  const v=$("fcVerdict");v.className="verdict "+f.status;
+  $("fcBig").textContent={safe:"明朝は結露しなさそうです",caution:"明朝はあと少しで結露します",danger:"明朝は結露しそうです"}[f.status];
+  let text="明朝の表面温度は約 "+f1(f.surfT)+"℃、露点は約 "+f1(f.dew)+"℃、余裕は "+f1(f.margin)+"℃ の見込みです（"+c.win.label+"で推定）。";
+  if(c.status!=="danger"&&f.status==="danger")text+=" いまは大丈夫でも、夜の冷え込みで結露に転ぶ見込みです。";
+  if(c.status==="danger"&&f.status!=="danger")text+=" いま結露していても、朝には収まる見込みです。";
+  $("fcText").textContent=text;
+  const nums=[["明朝の表面温度",f1(f.surfT),"℃"],["明朝の露点",f1(f.dew),"℃"],["余裕",f1(f.margin),"℃"],
+    ["結露しない上限湿度",Math.floor(f.maxRH),"%"],["余裕2℃を残す湿度",Math.floor(f.safeRH),"%"]];
+  $("fcNums").innerHTML=nums.map(n=>'<div class="num"><div class="k">'+n[0]+'</div><div class="v">'+n[1]+'<span class="u"> '+n[2]+'</span></div></div>').join("");
+  const adv=[];
+  if(f.status!=="safe")adv.push("寝る前に湿度を "+Math.max(20,Math.floor(f.safeRH))+"% 以下まで下げておくと、余裕2℃を残して朝を迎えられます（換気・除湿・室内干しを別室へ）。");
+  else adv.push("この見込みなら対策は不要です。予報が外れて外気温が下がると余裕は縮むので、寒波の朝は測り直してください。");
+  if(f.rh>=70)adv.push("湿度の見込み "+f.rh+"% は高めです。洗濯物の室内干しや加湿器の強運転は、窓の近くを避けると効きます。");
+  adv.push("カーテンを閉めると窓側の空気が滞り、表面温度は推定より下がることがあります。心配な朝はカーテンの下を少し開けて空気を通してください。");
+  $("fcAdvice").innerHTML=adv.map(a=>"<li>"+a+"</li>").join("");
+}
+function saveForecast(){
+  forecast=sanitizeForecast({outT:+$("fcOutT").value,roomT:+$("fcRoomT").value,rh:+$("fcRH").value});
+  try{localStorage.setItem(KEY,JSON.stringify({records,forecast}));}catch(e){/* 保存失敗でも判定は続ける */}
+}
+$("fcOutT").value=forecast.outT;$("fcRoomT").value=forecast.roomT;$("fcRH").value=forecast.rh;
+for(const id of ["fcOutT","fcRoomT","fcRH"])$(id).addEventListener("input",()=>{saveForecast();render();});
+for(const b of document.querySelectorAll("[data-fcrh]"))b.addEventListener("click",()=>{
+  $("fcRH").value=b.dataset.fcrh;saveForecast();render();
+});
 function drawChart(c){
   const W=720,H=420,L=56,R=18,T=18,B=46,x0=-5,x1=35;
   const X=t=>L+(t-x0)/(x1-x0)*(W-L-R),Y=rh=>T+(100-rh)/100*(H-T-B);
