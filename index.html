@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d2126">
+<meta name="color-scheme" content="dark">
+<title>結露帖 — 露点と窓の温度で結露を見張る帖</title>
+<meta name="description" content="室温・湿度・窓の表面温度から露点を計算し、結露するかどうか、湿度をどこまで下げればよいか、換気が効くかを判定する実用帖。部屋ごとの記録と位つき。">
+<style>
+:root{
+  --bg:#0d2126; --surface:#14313a; --surface2:#1a3f49; --line:#2e5a66;
+  --ink:#eaf6f3; --muted:#b7d2cc; --aqua:#5fd3c0; --aqua-dim:#173f3a;
+  --amber:#f0b35c; --coral:#f28b82; --good:#8fd6a8; --focus:#ffd97a; --r:16px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.65;font-size:16px;
+  font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif}
+.skip{position:absolute;left:12px;top:-90px;background:var(--ink);color:var(--bg);padding:14px 18px;border-radius:8px;z-index:20;font-weight:700}
+.skip:focus{top:12px;min-height:48px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+header,main,footer{max-width:1080px;margin:0 auto;padding-left:20px;padding-right:20px}
+header{padding-top:30px}
+h1{font-family:"Hiragino Mincho ProN","Noto Serif JP",serif;font-size:clamp(34px,6vw,54px);margin:0;letter-spacing:.08em;font-weight:600}
+h1 .en{display:block;font-family:system-ui,sans-serif;font-size:13px;letter-spacing:.28em;color:var(--aqua);margin-top:6px}
+.lede{max-width:46em;color:var(--muted);margin:10px 0 0}
+main{padding-top:18px;padding-bottom:40px;display:grid;gap:20px}
+.panel{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:20px;
+  box-shadow:0 1px 2px rgba(0,0,0,.35),0 12px 28px rgba(0,0,0,.22)}
+h2{font-family:"Hiragino Mincho ProN","Noto Serif JP",serif;font-size:22px;margin:0 0 6px;letter-spacing:.04em}
+.sub{color:var(--muted);margin:0 0 14px;font-size:14px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+@media (max-width:820px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.ctl{margin:0 0 14px}
+.ctl label{display:flex;justify-content:space-between;gap:12px;font-weight:700;margin-bottom:2px}
+.ctl output{font-variant-numeric:tabular-nums;color:var(--aqua)}
+input[type=range]{width:100%;height:48px;accent-color:var(--aqua);margin:0}
+input[type=text],select{width:100%;min-height:48px;font-size:16px;padding:10px 12px;border-radius:10px;
+  border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}
+button{min-height:48px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);
+  background:var(--surface2);color:var(--ink);font-size:15px;cursor:pointer;font-family:inherit}
+button:hover{border-color:var(--aqua)}
+button[aria-pressed=true]{background:var(--aqua-dim);border-color:var(--aqua);color:var(--ink);font-weight:700}
+button.primary{background:var(--aqua);border-color:var(--aqua);color:#07231f;font-weight:800}
+button.danger-arm{background:#5a2622;border-color:var(--coral)}
+.verdict{border-radius:14px;padding:18px;border:1px solid var(--line);background:var(--bg)}
+.verdict .big{font-family:"Hiragino Mincho ProN","Noto Serif JP",serif;font-size:clamp(24px,4.5vw,34px);line-height:1.35}
+.verdict.safe{border-color:var(--good)} .verdict.safe .big{color:var(--good)}
+.verdict.caution{border-color:var(--amber)} .verdict.caution .big{color:var(--amber)}
+.verdict.danger{border-color:var(--coral)} .verdict.danger .big{color:var(--coral)}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px}
+.num{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px}
+.num .k{font-size:12px;color:var(--muted)}
+.num .v{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.num .u{font-size:13px;color:var(--muted);font-weight:400}
+.advice{margin:14px 0 0;padding-left:1.3em}
+.advice li{margin:4px 0}
+svg.chart{width:100%;height:auto;display:block;background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.legend{font-size:13px;color:var(--muted);margin-top:8px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.row>*{flex:0 1 auto}
+.grow{flex:1 1 200px}
+.stats{display:flex;flex-wrap:wrap;gap:18px;font-variant-numeric:tabular-nums}
+.stats b{font-size:22px}
+.bar{height:12px;border-radius:6px;background:var(--bg);border:1px solid var(--line);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--aqua);transition:width .3s ease}
+ul.records{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
+ul.records li{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--bg);
+  border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-variant-numeric:tabular-nums}
+.chip{font-size:13px;font-weight:800;border-radius:999px;padding:3px 12px;border:1px solid var(--line)}
+.chip.safe{color:var(--good);border-color:var(--good)}
+.chip.caution{color:var(--amber);border-color:var(--amber)}
+.chip.danger{color:var(--coral);border-color:var(--coral)}
+.empty{color:var(--muted);border:1px dashed var(--line);border-radius:12px;padding:18px;margin-top:14px}
+.toast{min-height:28px;color:var(--amber);font-weight:700;margin-top:10px}
+footer{padding-bottom:90px;color:var(--muted);font-size:14px}
+footer a{color:var(--aqua);display:inline-flex;align-items:center;min-height:48px;padding:0 6px}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">本文へ跳ぶ</a>
+<header>
+  <h1>結露帖<span class="en">KETSURO-CHO — DEW POINT WATCH</span></h1>
+  <p class="lede">窓が濡れるのは、ガラスの表面温度が空気の<strong>露点</strong>を下回ったとき。室温と湿度から露点を求め、窓の冷たさと比べます。「湿度をどこまで下げれば止まるか」「換気で乾くか」まで出す、冬の見張り帖です。</p>
+</header>
+<main id="main">
+  <div class="grid2">
+    <section class="panel" aria-labelledby="inTitle">
+      <h2 id="inTitle">いまの空気</h2>
+      <p class="sub">温度計と湿度計の値を入れてください。窓の表面温度は、外気温と窓の種類から推定するか、直接入れることもできます。</p>
+      <div class="ctl"><label for="roomT">室温 <output id="roomTOut"></output></label>
+        <input type="range" id="roomT" min="-5" max="35" step="0.5" value="20"></div>
+      <div class="ctl"><label for="roomRH">室内の湿度 <output id="roomRHOut"></output></label>
+        <input type="range" id="roomRH" min="10" max="100" step="1" value="55"></div>
+      <div class="ctl"><label for="outT">外気温 <output id="outTOut"></output></label>
+        <input type="range" id="outT" min="-15" max="30" step="0.5" value="2"></div>
+      <div class="ctl"><label for="outRH">外の湿度 <output id="outRHOut"></output></label>
+        <input type="range" id="outRH" min="10" max="100" step="1" value="70"></div>
+      <p class="sub" id="winLabel">冷える場所の種類（表面温度の推定に使います）</p>
+      <div class="chips" role="group" aria-labelledby="winLabel" id="winChips"></div>
+      <div class="chips" role="group" aria-label="表面温度の入れ方">
+        <button type="button" id="modeEst" aria-pressed="true">外気温から推定</button>
+        <button type="button" id="modeDirect" aria-pressed="false">表面温度を直接入れる</button>
+      </div>
+      <div class="ctl" id="directWrap" hidden><label for="surfT">窓・壁の表面温度 <output id="surfTOut"></output></label>
+        <input type="range" id="surfT" min="-10" max="35" step="0.5" value="8"></div>
+    </section>
+    <section class="panel" aria-labelledby="verdictTitle">
+      <h2 id="verdictTitle">判定</h2>
+      <p class="sub">露点と表面温度の差が余裕です。差が2℃未満は、夜の冷え込みで結露に転びやすい状態です。</p>
+      <div class="verdict" id="verdict" role="status">
+        <div class="big" id="verdictBig"></div>
+        <div id="verdictText"></div>
+      </div>
+      <div class="nums" id="nums"></div>
+      <ul class="advice" id="advice"></ul>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="chartTitle">
+    <h2 id="chartTitle">露点の地図</h2>
+    <p class="sub">横が室温、縦が湿度。曲線は「その露点になる組み合わせ」です。点が曲線を越えて右上へ行くほど、空気は水を多く抱えています。</p>
+    <svg class="chart" id="chart" viewBox="0 0 720 420" role="img" aria-label="室温と湿度に対する露点の曲線図。現在の点と窓の表面温度の線を表示"></svg>
+    <p class="legend">● いまの空気　┆ 窓・壁の表面温度（この線より露点が高いと結露）　曲線の数字は露点（℃）</p>
+  </section>
+
+  <section class="panel" aria-labelledby="recTitle">
+    <h2 id="recTitle">部屋の記録帖</h2>
+    <p class="sub">測った値を部屋ごとに残すと、どの部屋が結露しやすいかが見えてきます。記録はこの端末の中だけに保存されます。</p>
+    <div class="stats" id="stats"></div>
+    <div class="bar" aria-hidden="true"><i id="rankBar" style="width:0%"></i></div>
+    <p class="sub" id="rankText" style="margin-top:8px"></p>
+    <div class="row">
+      <div class="grow">
+        <label for="roomName" class="sub" style="display:block;margin:0 0 4px">部屋の名前</label>
+        <input type="text" id="roomName" list="roomList" maxlength="24" placeholder="例: 北の寝室" autocomplete="off">
+        <datalist id="roomList"><option value="リビング"></option><option value="寝室"></option><option value="北の部屋"></option><option value="浴室"></option><option value="玄関"></option></datalist>
+      </div>
+      <button type="button" class="primary" id="saveRec">いまの値を記録する</button>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <ul class="records" id="records"></ul>
+    <div class="empty" id="emptyRec">まだ記録がありません。朝、窓を見たついでに1件残してみてください。</div>
+    <div class="row" style="margin-top:16px">
+      <button type="button" id="exportBtn">JSONを書き出す</button>
+      <button type="button" id="importBtn">JSONを読み込む</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+      <button type="button" id="clearBtn">記録をすべて消す</button>
+    </div>
+  </section>
+</main>
+<footer>
+  <p>露点はMagnus式による近似、表面温度の推定は目安です。実際の結露はカーテンや家具の陰、暖房の当たり方でも変わります。カビが心配なときは、湿度60%以下を目安に換気と除湿を。</p>
+  <p><a href="https://studysaltmuse.github.io/">← 工房ハブへ戻る</a></p>
+</footer>
+<script>
+"use strict";
+/*PURE-BEGIN*/
+const WINDOWS=[
+  {id:"single",label:"単板ガラス",k:0.45},
+  {id:"double",label:"複層ガラス",k:0.25},
+  {id:"lowe",label:"Low-E複層",k:0.15},
+  {id:"wall",label:"断熱の弱い壁",k:0.30},
+  {id:"frame",label:"アルミサッシ枠",k:0.55}
+];
+function es(t){return 6.112*Math.exp(17.67*t/(t+243.5));} /* 飽和水蒸気圧 hPa (Magnus) */
+function dewPoint(t,rh){
+  const a=Math.log(Math.max(rh,1)/100)+17.67*t/(t+243.5);
+  return 243.5*a/(17.67-a);
+}
+function absHumidity(t,rh){return 216.7*(rh/100*es(t))/(273.15+t);} /* g/m3 */
+function rhForDew(t,dew){return 100*es(dew)/es(t);}
+function surfaceTemp(roomT,outT,k){return roomT-k*(roomT-outT);}
+function statusFor(margin){return margin<0?"danger":(margin<2?"caution":"safe");}
+const RANKS=[[0,"見習い"],[1,"窓の見張り"],[5,"露点読み"],[12,"結露番"],[25,"乾きの番人"],[50,"結露帖の主"]];
+function rankFor(n){let r=RANKS[0];for(const x of RANKS)if(n>=x[0])r=x;return r;}
+function nextRank(n){for(const x of RANKS)if(n<x[0])return x;return null;}
+function clampNum(v,lo,hi,fb){v=Number(v);return Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):fb;}
+function sanitizeRecords(raw){
+  if(!Array.isArray(raw))return[];
+  const seen=new Set(),out=[];
+  for(const r of raw){
+    if(!r||typeof r!=="object")continue;
+    const id=typeof r.id==="string"&&r.id?r.id.slice(0,40):null;
+    const room=typeof r.room==="string"?r.room.trim().slice(0,24):"";
+    const at=typeof r.at==="string"&&/^\d{4}-\d{2}-\d{2}/.test(r.at)?r.at.slice(0,16):null;
+    if(!id||!room||!at||seen.has(id))continue;
+    seen.add(id);
+    out.push({id,room,at,
+      roomT:clampNum(r.roomT,-5,35,20),roomRH:clampNum(r.roomRH,10,100,50),
+      surfT:clampNum(r.surfT,-10,35,10),dew:clampNum(r.dew,-30,35,0),
+      status:["safe","caution","danger"].includes(r.status)?r.status:"safe"});
+    if(out.length>=500)break;
+  }
+  return out;
+}
+/*PURE-END*/
+
+const KEY="ketsuro-cho-v1";
+const $=id=>document.getElementById(id);
+let winId="double",mode="est",records=[];
+try{const s=JSON.parse(localStorage.getItem(KEY)||"null");if(s)records=sanitizeRecords(s.records);}catch(e){records=[];}
+
+function persist(next){
+  try{localStorage.setItem(KEY,JSON.stringify({records:next}));records=next;return true;}
+  catch(e){return false;}
+}
+function toast(msg){$("toast").textContent=msg;}
+
+const chips=$("winChips");
+for(const w of WINDOWS){
+  const b=document.createElement("button");b.type="button";b.textContent=w.label;
+  b.dataset.id=w.id;b.setAttribute("aria-pressed",String(w.id===winId));
+  b.addEventListener("click",()=>{winId=w.id;mode="est";syncMode();render();});
+  chips.appendChild(b);
+}
+function syncMode(){
+  $("modeEst").setAttribute("aria-pressed",String(mode==="est"));
+  $("modeDirect").setAttribute("aria-pressed",String(mode==="direct"));
+  $("directWrap").hidden=mode!=="direct";
+  for(const b of chips.children)b.setAttribute("aria-pressed",String(mode==="est"&&b.dataset.id===winId));
+}
+$("modeEst").addEventListener("click",()=>{mode="est";syncMode();render();});
+$("modeDirect").addEventListener("click",()=>{mode="direct";syncMode();render();});
+for(const id of ["roomT","roomRH","outT","outRH","surfT"])$(id).addEventListener("input",render);
+
+function current(){
+  const roomT=+$("roomT").value,roomRH=+$("roomRH").value;
+  const outT=+$("outT").value,outRH=+$("outRH").value;
+  const w=WINDOWS.find(x=>x.id===winId)||WINDOWS[1];
+  const surfT=mode==="direct"?+$("surfT").value:surfaceTemp(roomT,outT,w.k);
+  const dew=dewPoint(roomT,roomRH);
+  return{roomT,roomRH,outT,outRH,surfT,dew,margin:surfT-dew,
+    absIn:absHumidity(roomT,roomRH),absOut:absHumidity(outT,outRH),
+    maxRH:Math.min(100,rhForDew(roomT,surfT)),status:statusFor(surfT-dew),win:w};
+}
+const f1=v=>(Math.round(v*10)/10).toFixed(1);
+function render(){
+  const c=current();
+  $("roomTOut").textContent=f1(c.roomT)+"℃";
+  $("roomRHOut").textContent=c.roomRH+"%";
+  $("outTOut").textContent=f1(c.outT)+"℃";
+  $("outRHOut").textContent=c.outRH+"%";
+  $("surfTOut").textContent=f1(c.surfT)+"℃";
+  const v=$("verdict");v.className="verdict "+c.status;
+  const big={safe:"結露しません",caution:"あと少しで結露します",danger:"結露します"}[c.status];
+  $("verdictBig").textContent=big;
+  $("verdictText").textContent=c.status==="danger"
+    ?"表面温度 "+f1(c.surfT)+"℃ が露点 "+f1(c.dew)+"℃ を下回っています。窓に水滴が付く状態です。"
+    :"表面温度 "+f1(c.surfT)+"℃ は露点 "+f1(c.dew)+"℃ より "+f1(c.margin)+"℃ 高い状態です。";
+  const nums=[
+    ["露点",f1(c.dew),"℃"],["表面温度（"+(mode==="direct"?"直接入力":"推定")+"）",f1(c.surfT),"℃"],
+    ["余裕",f1(c.margin),"℃"],["絶対湿度（室内）",f1(c.absIn),"g/m³"],
+    ["絶対湿度（外）",f1(c.absOut),"g/m³"],["結露しない上限湿度",Math.floor(c.maxRH),"%"]
+  ];
+  $("nums").innerHTML=nums.map(n=>'<div class="num"><div class="k">'+n[0]+'</div><div class="v">'+n[1]+'<span class="u"> '+n[2]+'</span></div></div>').join("");
+  const adv=[];
+  if(c.status!=="safe")adv.push("湿度を "+Math.max(10,Math.floor(c.maxRH))+"% 以下まで下げると、この表面温度では結露が止まります（換気・除湿・洗濯物の室内干しを控える）。");
+  if(c.absOut<c.absIn-0.5)adv.push("外の空気のほうが乾いています（絶対湿度 "+f1(c.absOut)+" < "+f1(c.absIn)+" g/m³）。換気すれば室内の湿気は抜けます。");
+  else if(c.absOut>c.absIn+0.5)adv.push("外の空気のほうが湿っています。換気だけでは乾きにくいので、除湿や暖房で表面温度を上げるほうが効きます。");
+  else adv.push("室内外の絶対湿度が近く、換気の乾き効果は小さい状態です。");
+  if(c.roomRH>65)adv.push("湿度 "+c.roomRH+"% はカビの好む範囲です。結露しなくても、60%以下を目安に下げたいところです。");
+  if(c.roomRH<35)adv.push("湿度 "+c.roomRH+"% は乾きすぎの範囲です。喉や肌、木製家具のために40%以上あると安心です。");
+  if(mode==="est")adv.push("表面温度は「"+c.win.label+"」の目安で推定しています。カーテンの陰や家具の裏は、もっと冷えることがあります。");
+  $("advice").innerHTML=adv.map(a=>"<li>"+a+"</li>").join("");
+  drawChart(c);
+}
+function drawChart(c){
+  const W=720,H=420,L=56,R=18,T=18,B=46,x0=-5,x1=35;
+  const X=t=>L+(t-x0)/(x1-x0)*(W-L-R),Y=rh=>T+(100-rh)/100*(H-T-B);
+  let s="";
+  for(let rh=0;rh<=100;rh+=20)s+='<line x1="'+L+'" y1="'+Y(rh)+'" x2="'+(W-R)+'" y2="'+Y(rh)+'" stroke="#2e5a66" stroke-width="1"/><text x="'+(L-8)+'" y="'+(Y(rh)+4)+'" fill="#b7d2cc" font-size="13" text-anchor="end">'+rh+'</text>';
+  for(let t=0;t<=35;t+=5)s+='<text x="'+X(t)+'" y="'+(H-B+24)+'" fill="#b7d2cc" font-size="13" text-anchor="middle">'+t+'℃</text>';
+  for(const dew of[-5,0,5,10,15,20,25]){
+    let d="",started=false,label=null;
+    for(let t=x0;t<=x1;t+=0.5){
+      const rh=rhForDew(t,dew);
+      if(rh>100||rh<8)continue;
+      d+=(started?"L":"M")+X(t).toFixed(1)+" "+Y(rh).toFixed(1)+" ";started=true;
+      if(!label&&rh<92)label=[X(t),Y(rh)];
+    }
+    if(d)s+='<path d="'+d+'" fill="none" stroke="#5fd3c0" stroke-width="1.6" opacity="0.75"/>';
+    if(label)s+='<text x="'+(label[0]+4)+'" y="'+(label[1]-4)+'" fill="#5fd3c0" font-size="13" font-weight="700">'+dew+'</text>';
+  }
+  if(c.surfT>=x0&&c.surfT<=x1)
+    s+='<line x1="'+X(c.surfT)+'" y1="'+T+'" x2="'+X(c.surfT)+'" y2="'+(H-B)+'" stroke="#f0b35c" stroke-width="2" stroke-dasharray="6 5"/><text x="'+(X(c.surfT)+5)+'" y="'+(T+16)+'" fill="#f0b35c" font-size="13" font-weight="700">表面 '+f1(c.surfT)+'℃</text>';
+  s+='<circle cx="'+X(c.roomT)+'" cy="'+Y(c.roomRH)+'" r="9" fill="#ffd97a" stroke="#0d2126" stroke-width="3"/>';
+  s+='<text x="'+(X(c.roomT)+14)+'" y="'+(Y(c.roomRH)+5)+'" fill="#ffd97a" font-size="14" font-weight="700">'+f1(c.roomT)+'℃・'+c.roomRH+'%</text>';
+  $("chart").innerHTML=s;
+}
+function renderRecords(){
+  const rooms=new Set(records.map(r=>r.room)).size;
+  const danger=records.filter(r=>r.status==="danger").length;
+  const rank=rankFor(records.length),next=nextRank(records.length);
+  $("stats").innerHTML="<span>記録 <b>"+records.length+"</b> 件</span><span>部屋 <b>"+rooms+"</b></span><span>結露判定 <b>"+danger+"</b> 件</span><span>位 <b>"+rank[1]+"</b></span>";
+  if(next){
+    const prev=rank[0];
+    $("rankBar").style.width=Math.round((records.length-prev)/(next[0]-prev)*100)+"%";
+    $("rankText").textContent="次の位「"+next[1]+"」まであと "+(next[0]-records.length)+" 件。朝の窓チェックを続けるほど、部屋の癖が見えてきます。";
+  }else{$("rankBar").style.width="100%";$("rankText").textContent="最高位に到達しています。";}
+  $("emptyRec").hidden=records.length>0;
+  const label={safe:"結露なし",caution:"あと少し",danger:"結露"};
+  $("records").innerHTML="";
+  for(const r of records.slice(0,30)){
+    const li=document.createElement("li");
+    const when=r.at.replace("T"," ");
+    li.innerHTML="<strong></strong><span>"+when+"</span><span>"+f1(r.roomT)+"℃・"+r.roomRH+"%</span><span>露点 "+f1(r.dew)+"℃ / 表面 "+f1(r.surfT)+"℃</span><span class='chip "+r.status+"'>"+label[r.status]+"</span>";
+    li.querySelector("strong").textContent=r.room;
+    const del=document.createElement("button");del.type="button";del.textContent="消す";
+    del.setAttribute("aria-label",r.room+"の記録を消す");
+    let armed=false;
+    del.addEventListener("click",()=>{
+      if(!armed){armed=true;del.textContent="本当に消す";del.classList.add("danger-arm");return;}
+      if(persist(records.filter(x=>x.id!==r.id))){renderRecords();toast("記録を消しました。");}
+      else toast("保存に失敗したため、記録は消していません。");
+    });
+    li.appendChild(del);
+    $("records").appendChild(li);
+  }
+}
+$("saveRec").addEventListener("click",()=>{
+  const room=$("roomName").value.trim();
+  if(!room){toast("部屋の名前を入れてください。");$("roomName").focus();return;}
+  const c=current(),now=new Date();
+  const pad=n=>String(n).padStart(2,"0");
+  const at=now.getFullYear()+"-"+pad(now.getMonth()+1)+"-"+pad(now.getDate())+"T"+pad(now.getHours())+":"+pad(now.getMinutes());
+  const rec={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),room,at,
+    roomT:c.roomT,roomRH:c.roomRH,surfT:Math.round(c.surfT*10)/10,dew:Math.round(c.dew*10)/10,status:c.status};
+  if(persist([rec,...records])){renderRecords();toast(room+"の記録を残しました。");}
+  else toast("保存に失敗しました。記録は残っていません。");
+});
+let clearArmed=false;
+$("clearBtn").addEventListener("click",e=>{
+  if(!clearArmed){clearArmed=true;e.target.textContent="本当にすべて消す";e.target.classList.add("danger-arm");return;}
+  clearArmed=false;e.target.textContent="記録をすべて消す";e.target.classList.remove("danger-arm");
+  if(persist([])){renderRecords();toast("記録をすべて消しました。");}
+  else toast("保存に失敗したため、記録は消していません。");
+});
+$("exportBtn").addEventListener("click",()=>{
+  const blob=new Blob([JSON.stringify({records},null,2)],{type:"application/json"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="ketsuro-cho-records.json";a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+});
+$("importBtn").addEventListener("click",()=>$("importFile").click());
+$("importFile").addEventListener("change",async e=>{
+  const file=e.target.files[0];e.target.value="";
+  if(!file)return;
+  try{
+    const data=JSON.parse(await file.text());
+    const incoming=sanitizeRecords(data&&data.records);
+    const merged=sanitizeRecords([...incoming,...records]);
+    if(persist(merged)){renderRecords();toast(incoming.length+"件を読み込み、合計"+merged.length+"件になりました。");}
+    else toast("保存に失敗したため、読み込みは反映していません。");
+  }catch(err){toast("読み込めませんでした。結露帖のJSONファイルか確認してください。");}
+});
+syncMode();render();renderRecords();
+</script>
+<script src="https://studysaltmuse.github.io/rating.js" defer></script>
+</body>
+</html>
