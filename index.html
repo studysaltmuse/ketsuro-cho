@@ -613,7 +613,7 @@ function renderPending(){
     :"残した予報（"+pending.target+"）の答え合わせができます。";
   const label={safe:"結露しなさそう",caution:"あと少しで結露",danger:"結露しそう"};
   $("pendingText").textContent=when+" 予報: "+label[pending.status]+"／外気温 "+f1(pending.outT)+"℃・室温 "+f1(pending.roomT)+"℃・湿度 "+pending.rh+"%（"+pending.winLabel+"、表面 約"+f1(pending.surfT)+"℃・露点 約"+f1(pending.dew)+"℃・余裕 "+f1(pending.margin)+"℃）";
-  for(const id of["actOutT","actRoomT","actRH"])$(id+"Out").textContent=f1(+$(id).value)+($(id==="actRH"?"%":"℃"));
+  for(const id of["actOutT","actRoomT","actRH"])$(id+"Out").textContent=f1(+$(id).value)+(id==="actRH"?"%":"℃");
 }
 for(const id of["actOutT","actRoomT","actRH"])$(id).addEventListener("input",renderPending);
 for(const b of document.querySelectorAll("[data-wet]"))b.addEventListener("click",()=>{
