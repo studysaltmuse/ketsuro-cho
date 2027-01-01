@@ -152,6 +152,39 @@ footer a{color:var(--aqua);display:inline-flex;align-items:center;min-height:48p
     </div>
     <div class="nums" id="fcNums"></div>
     <ul class="advice" id="fcAdvice"></ul>
+    <h3>予報の答え合わせ</h3>
+    <p class="sub">就寝前にこの予報を残しておくと、翌朝に実際の窓と比べて「当たったか」を記録できます。回数がたまると、予報が甘いか辛いかが見えてきます。</p>
+    <div class="row">
+      <button type="button" class="primary" id="savePending">この予報を明朝用に残す</button>
+      <button type="button" id="cancelPending" hidden>残した予報を取り消す</button>
+    </div>
+    <div class="toast" id="fcToast" role="status"></div>
+    <div id="pendingBox" hidden>
+      <p id="pendingText" style="font-variant-numeric:tabular-nums"></p>
+      <div class="forecast-grid">
+        <div class="ctl"><label for="actOutT">朝の外気温（実測） <output id="actOutTOut"></output></label>
+          <input type="range" id="actOutT" min="-15" max="25" step="0.5" value="0"></div>
+        <div class="ctl"><label for="actRoomT">朝の室温（実測） <output id="actRoomTOut"></output></label>
+          <input type="range" id="actRoomT" min="0" max="30" step="0.5" value="18"></div>
+        <div class="ctl"><label for="actRH">朝の湿度（実測） <output id="actRHOut"></output></label>
+          <input type="range" id="actRH" min="20" max="95" step="1" value="60"></div>
+      </div>
+      <p class="sub" id="wetLabel">窓はどうでしたか</p>
+      <div class="row" role="group" aria-labelledby="wetLabel" id="wetChips">
+        <button type="button" data-wet="wet" aria-pressed="false">濡れていた</button>
+        <button type="button" data-wet="slight" aria-pressed="false">うっすら曇っていた</button>
+        <button type="button" data-wet="dry" aria-pressed="false">乾いていた</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="primary" id="submitCheck">答え合わせを記録する</button>
+      </div>
+    </div>
+    <div class="stats" id="checkStats" style="margin-top:14px"></div>
+    <p class="sub" id="checkAdvice" style="margin-top:6px"></p>
+    <ul class="records" id="checkList"></ul>
+    <div class="row" style="margin-top:12px">
+      <button type="button" id="clearChecks" hidden>答え合わせの記録を消す</button>
+    </div>
   </section>
 
   <section class="panel" aria-labelledby="chartTitle">
@@ -272,6 +305,50 @@ function morningForecast(f){
   const safeRH=Math.min(100,rhForDew(roomT,surfT-2));
   return{roomT,outT,rh,k,surfT,dew,margin,maxRH,safeRH,status:statusFor(margin)};
 }
+const WET_STATUS={wet:"danger",slight:"caution",dry:"safe"};
+const STATUS_ORDER={safe:0,caution:1,danger:2};
+function judgeCheck(predStatus,wet){
+  const actual=WET_STATUS[wet];
+  if(!actual||!(predStatus in STATUS_ORDER))return null;
+  const diff=Math.abs(STATUS_ORDER[predStatus]-STATUS_ORDER[actual]);
+  return diff===0?"hit":(diff===1?"near":"miss");
+}
+function sanitizePending(raw){
+  if(!raw||typeof raw!=="object")return null;
+  const target=typeof raw.target==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(raw.target)?raw.target:null;
+  if(!target)return null;
+  const win=WINDOWS.find(w=>w.id===raw.winId)||WINDOWS[1];
+  const f=morningForecast({roomT:raw.roomT,outT:raw.outT,rh:raw.rh,k:win.k});
+  return{target,winId:win.id,winLabel:win.label,outT:f.outT,roomT:f.roomT,rh:f.rh,
+    surfT:Math.round(f.surfT*10)/10,dew:Math.round(f.dew*10)/10,
+    margin:Math.round(f.margin*10)/10,status:f.status};
+}
+function sanitizeChecks(raw){
+  if(!Array.isArray(raw))return[];
+  const seen=new Set(),out=[];
+  for(const r of raw){
+    if(!r||typeof r!=="object")continue;
+    const id=typeof r.id==="string"&&r.id?r.id.slice(0,40):null;
+    const target=typeof r.target==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(r.target)?r.target:null;
+    if(!id||!target||seen.has(id))continue;
+    if(!["safe","caution","danger"].includes(r.predStatus))continue;
+    if(!(r.wet in WET_STATUS))continue;
+    seen.add(id);
+    out.push({id,target,predStatus:r.predStatus,wet:r.wet,
+      predMargin:clampNum(r.predMargin,-30,30,0),actMargin:clampNum(r.actMargin,-30,30,0),
+      result:judgeCheck(r.predStatus,r.wet)});
+    if(out.length>=120)break;
+  }
+  return out;
+}
+function checkStats(checks){
+  const n=checks.length;
+  if(!n)return{count:0,hits:0,nears:0,hitRate:0,avgError:0};
+  const hits=checks.filter(c=>c.result==="hit").length;
+  const nears=checks.filter(c=>c.result==="near").length;
+  const avgError=checks.reduce((a,c)=>a+(c.actMargin-c.predMargin),0)/n;
+  return{count:n,hits,nears,hitRate:hits/n,avgError};
+}
 function sanitizeForecast(raw){
   if(!raw||typeof raw!=="object")return{outT:0,roomT:18,rh:60};
   return{outT:clampNum(raw.outT,-15,25,0),roomT:clampNum(raw.roomT,0,30,18),rh:clampNum(raw.rh,20,95,60)};
@@ -280,13 +357,15 @@ function sanitizeForecast(raw){
 
 const KEY="ketsuro-cho-v1";
 const $=id=>document.getElementById(id);
-let winId="double",mode="est",records=[],roomFilter=null,forecast=sanitizeForecast(null);
-try{const s=JSON.parse(localStorage.getItem(KEY)||"null");if(s){records=sanitizeRecords(s.records);forecast=sanitizeForecast(s.forecast);}}catch(e){records=[];}
+let winId="double",mode="est",records=[],roomFilter=null,forecast=sanitizeForecast(null),pending=null,checks=[],wetChoice=null;
+try{const s=JSON.parse(localStorage.getItem(KEY)||"null");if(s){records=sanitizeRecords(s.records);forecast=sanitizeForecast(s.forecast);pending=sanitizePending(s.pending);checks=sanitizeChecks(s.checks);}}catch(e){records=[];}
 
-function persist(next){
-  try{localStorage.setItem(KEY,JSON.stringify({records:next,forecast}));records=next;return true;}
+function persistAll(next){
+  try{localStorage.setItem(KEY,JSON.stringify({records:next.records,forecast:next.forecast,pending:next.pending,checks:next.checks}));
+    records=next.records;forecast=next.forecast;pending=next.pending;checks=next.checks;return true;}
   catch(e){return false;}
 }
+function persist(next){return persistAll({records:next,forecast,pending,checks});}
 function toast(msg){$("toast").textContent=msg;}
 
 const chips=$("winChips");
@@ -371,9 +450,13 @@ function renderForecast(c){
   adv.push("カーテンを閉めると窓側の空気が滞り、表面温度は推定より下がることがあります。心配な朝はカーテンの下を少し開けて空気を通してください。");
   $("fcAdvice").innerHTML=adv.map(a=>"<li>"+a+"</li>").join("");
 }
+let fcSaveWarned=false;
 function saveForecast(){
-  forecast=sanitizeForecast({outT:+$("fcOutT").value,roomT:+$("fcRoomT").value,rh:+$("fcRH").value});
-  try{localStorage.setItem(KEY,JSON.stringify({records,forecast}));}catch(e){/* 保存失敗でも判定は続ける */}
+  const next=sanitizeForecast({outT:+$("fcOutT").value,roomT:+$("fcRoomT").value,rh:+$("fcRH").value});
+  if(!persistAll({records,forecast:next,pending,checks})){
+    forecast=next; /* 判定は続けるが、保存できていないことは知らせる */
+    if(!fcSaveWarned){fcSaveWarned=true;$("fcToast").textContent="予報の設定を保存できませんでした。この端末の保存領域を確認してください。";}
+  }
 }
 $("fcOutT").value=forecast.outT;$("fcRoomT").value=forecast.roomT;$("fcRH").value=forecast.rh;
 for(const id of ["fcOutT","fcRoomT","fcRH"])$(id).addEventListener("input",()=>{saveForecast();render();});
@@ -477,7 +560,7 @@ $("clearBtn").addEventListener("click",e=>{
   else toast("保存に失敗したため、記録は消していません。");
 });
 $("exportBtn").addEventListener("click",()=>{
-  const blob=new Blob([JSON.stringify({records},null,2)],{type:"application/json"});
+  const blob=new Blob([JSON.stringify({records,checks,pending},null,2)],{type:"application/json"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="ketsuro-cho-records.json";a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 });
@@ -489,11 +572,98 @@ $("importFile").addEventListener("change",async e=>{
     const data=JSON.parse(await file.text());
     const incoming=sanitizeRecords(data&&data.records);
     const merged=sanitizeRecords([...incoming,...records]);
-    if(persist(merged)){renderRecords();toast(incoming.length+"件を読み込み、合計"+merged.length+"件になりました。");}
+    const mergedChecks=sanitizeChecks([...sanitizeChecks(data&&data.checks),...checks]);
+    const nextPending=pending||sanitizePending(data&&data.pending);
+    if(persistAll({records:merged,forecast,pending:nextPending,checks:mergedChecks})){renderRecords();renderPending();renderChecks();toast(incoming.length+"件を読み込み、合計"+merged.length+"件になりました。");}
     else toast("保存に失敗したため、読み込みは反映していません。");
   }catch(err){toast("読み込めませんでした。結露帖のJSONファイルか確認してください。");}
 });
-syncMode();render();renderRecords();
+function dateStr(d){const pad=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());}
+function fcToast(msg){$("fcToast").textContent=msg;}
+function renderChecks(){
+  const st=checkStats(checks);
+  $("checkStats").innerHTML=st.count
+    ?"<span>答え合わせ <b>"+st.count+"</b> 回</span><span>的中 <b>"+st.hits+"</b> 回（"+Math.round(st.hitRate*100)+"%）</span><span>おしい <b>"+st.nears+"</b> 回</span><span>余裕の誤差 平均 <b>"+(st.avgError>=0?"+":"")+f1(st.avgError)+"</b>℃</span>"
+    :"<span>答え合わせはまだありません。</span>";
+  $("checkAdvice").textContent=st.count<3
+    ?"3回たまると、予報の偏り（甘い・辛い）が読めるようになります。"
+    :(st.avgError<=-1?"実際の余裕は予報より平均"+f1(-st.avgError)+"℃小さめです。窓は推定より冷えているようなので、余裕2℃を残す湿度を目安にしてください。"
+      :(st.avgError>=1?"実際の余裕は予報より平均"+f1(st.avgError)+"℃大きめです。予報は少し辛めなので、対策は控えめでも大丈夫そうです。"
+        :"予報の余裕は実測とよく合っています。この調子で見張ってください。"));
+  const label={safe:"結露なし",caution:"あと少し",danger:"結露"};
+  const wetLabel={wet:"濡れていた",slight:"うっすら曇り",dry:"乾いていた"};
+  const resLabel={hit:"的中",near:"おしい",miss:"はずれ"};
+  $("checkList").innerHTML="";
+  for(const c of checks.slice(0,10)){
+    const li=document.createElement("li");
+    li.innerHTML="<strong>"+c.target+"</strong><span>予報: "+label[c.predStatus]+"（余裕 "+f1(c.predMargin)+"℃）</span>"
+      +"<span>実際: "+wetLabel[c.wet]+"（余裕 "+f1(c.actMargin)+"℃）</span>"
+      +"<span class='chip "+(c.result==="hit"?"safe":(c.result==="near"?"caution":"danger"))+"'>"+resLabel[c.result]+"</span>";
+    $("checkList").appendChild(li);
+  }
+  $("clearChecks").hidden=st.count===0;
+}
+function renderPending(){
+  const box=$("pendingBox");
+  $("cancelPending").hidden=!pending;
+  box.hidden=!pending;
+  if(!pending)return;
+  const today=dateStr(new Date());
+  const when=pending.target>today?"明朝（"+pending.target+"）用に残した予報です。朝になったら答え合わせしてください。"
+    :"残した予報（"+pending.target+"）の答え合わせができます。";
+  const label={safe:"結露しなさそう",caution:"あと少しで結露",danger:"結露しそう"};
+  $("pendingText").textContent=when+" 予報: "+label[pending.status]+"／外気温 "+f1(pending.outT)+"℃・室温 "+f1(pending.roomT)+"℃・湿度 "+pending.rh+"%（"+pending.winLabel+"、表面 約"+f1(pending.surfT)+"℃・露点 約"+f1(pending.dew)+"℃・余裕 "+f1(pending.margin)+"℃）";
+  for(const id of["actOutT","actRoomT","actRH"])$(id+"Out").textContent=f1(+$(id).value)+($(id==="actRH"?"%":"℃"));
+}
+for(const id of["actOutT","actRoomT","actRH"])$(id).addEventListener("input",renderPending);
+for(const b of document.querySelectorAll("[data-wet]"))b.addEventListener("click",()=>{
+  wetChoice=b.dataset.wet;
+  for(const x of document.querySelectorAll("[data-wet]"))x.setAttribute("aria-pressed",String(x===b));
+});
+$("savePending").addEventListener("click",()=>{
+  const c=current();
+  const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);
+  const next=sanitizePending({target:dateStr(tomorrow),winId:c.win.id,
+    outT:+$("fcOutT").value,roomT:+$("fcRoomT").value,rh:+$("fcRH").value});
+  if(persistAll({records,forecast,pending:next,checks})){
+    $("actOutT").value=next.outT;$("actRoomT").value=next.roomT;$("actRH").value=next.rh;
+    wetChoice=null;
+    for(const x of document.querySelectorAll("[data-wet]"))x.setAttribute("aria-pressed","false");
+    renderPending();fcToast("明朝（"+next.target+"）用の予報を残しました。朝、窓を見て答え合わせしてください。");
+  }else fcToast("保存に失敗したため、予報は残していません。");
+});
+let cancelArmed=false;
+$("cancelPending").addEventListener("click",e=>{
+  if(!cancelArmed){cancelArmed=true;e.target.textContent="本当に取り消す";e.target.classList.add("danger-arm");return;}
+  cancelArmed=false;e.target.textContent="残した予報を取り消す";e.target.classList.remove("danger-arm");
+  if(persistAll({records,forecast,pending:null,checks})){renderPending();fcToast("残した予報を取り消しました。");}
+  else fcToast("保存に失敗したため、取り消しは反映していません。");
+});
+$("submitCheck").addEventListener("click",()=>{
+  if(!pending)return;
+  if(!wetChoice){fcToast("窓がどうだったか（濡れていた／うっすら／乾いていた）を選んでください。");return;}
+  const win=WINDOWS.find(w=>w.id===pending.winId)||WINDOWS[1];
+  const act=morningForecast({roomT:+$("actRoomT").value,outT:+$("actOutT").value,rh:+$("actRH").value,k:win.k});
+  const entry={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),target:pending.target,
+    predStatus:pending.status,wet:wetChoice,predMargin:pending.margin,
+    actMargin:Math.round(act.margin*10)/10,result:judgeCheck(pending.status,wetChoice)};
+  const nextChecks=sanitizeChecks([entry,...checks]);
+  if(persistAll({records,forecast,pending:null,checks:nextChecks})){
+    wetChoice=null;
+    for(const x of document.querySelectorAll("[data-wet]"))x.setAttribute("aria-pressed","false");
+    renderPending();renderChecks();
+    fcToast("答え合わせを記録しました: "+{hit:"的中です。",near:"おしいところでした。",miss:"はずれました。誤差がたまると偏りが見えます。"}[entry.result]);
+  }else fcToast("保存に失敗したため、答え合わせは記録していません。");
+});
+let clearChecksArmed=false;
+$("clearChecks").addEventListener("click",e=>{
+  if(!clearChecksArmed){clearChecksArmed=true;e.target.textContent="本当に消す";e.target.classList.add("danger-arm");return;}
+  clearChecksArmed=false;e.target.textContent="答え合わせの記録を消す";e.target.classList.remove("danger-arm");
+  if(persistAll({records,forecast,pending,checks:[]})){renderChecks();fcToast("答え合わせの記録を消しました。");}
+  else fcToast("保存に失敗したため、消去は反映していません。");
+});
+if(pending){$("actOutT").value=pending.outT;$("actRoomT").value=pending.roomT;$("actRH").value=pending.rh;}
+syncMode();render();renderRecords();renderPending();renderChecks();
 </script>
 <script src="https://studysaltmuse.github.io/rating.js" defer></script>
 </body>
